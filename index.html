@@ -74,7 +74,7 @@ nav.tabs button[aria-pressed="true"]{color:var(--ink);box-shadow:inset 0 3px 0 v
 <div id="ov"></div>
 <script>
 var CTX={pes:{n:'Pessoal',c:'var(--pes)'},trab:{n:'Trabalho',c:'var(--trab)'}};
-var S={items:[],habits:[],goals:[],lists:{compras:[],repos:[]},lanc:[],meta:0,limite:0};
+var S={items:[],habits:[],goals:[],lists:{compras:[],repos:[]},lanc:[],meta:0,limite:0,del:{},h:{}};
 var UI={tab:'hoje',ctx:'all',mode:'hoje',cur:'',edit:null};
 function p2(n){return String(n).padStart(2,'0')}
 function ymd(x){return x.getFullYear()+'-'+p2(x.getMonth()+1)+'-'+p2(x.getDate())}
@@ -88,7 +88,8 @@ function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;
 function uid(){return Date.now().toString(36)+Math.random().toString(36).slice(2,6)}
 function $(i){return document.getElementById(i)}
 function val(i){var e=$(i);return e?e.value.trim():''}
-function save(){try{localStorage.setItem('org-v2',JSON.stringify(S))}catch(e){}}
+function persist(){ls('org-v2',JSON.stringify(S))}
+function save(){stamp();persist();schedule()}
 function load(){try{var r=localStorage.getItem('org-v2');if(r){var d=JSON.parse(r);for(var k in d)S[k]=d[k]}else{var o=localStorage.getItem('org-v1');if(o){JSON.parse(o).tasks.forEach(function(t){S.items.push({id:uid(),title:t.title,ctx:t.ctx,date:t.due||'',done:t.done,rep:'none'})})}}}catch(e){}}
 function ctxOk(c){return UI.ctx==='all'||c===UI.ctx}
 function rec(i){return i.rep&&i.rep!=='none'}
@@ -127,7 +128,7 @@ function progress(g){
 function row(i,d){
   var dn=isDone(i,d),late=!dn&&!rec(i)&&i.date&&i.date<d;
   var subs=(i.subs||[]).map(function(s,k){return '<label class="sb"><input type="checkbox" data-a="sub" data-id="'+i.id+'" data-k="'+k+'"'+(s.d?' checked':'')+'> '+esc(s.t)+'</label>'}).join('');
-  return '<div class="item'+(dn?' done':'')+'" style="--c:'+CTX[i.ctx].c+'"><button class="box" data-a="tg" data-id="'+i.id+'" data-d="'+d+'" aria-label="'+(i.v?'Marcar como pago':'Concluir')+'">'+(dn?'✓':'')+'</button><div class="grow"><div class="t" data-a="edit" data-id="'+i.id+'">'+esc(i.title)+'</div><div class="meta"><span><i class="dot"></i>'+CTX[i.ctx].n+'</span>'
+  return '<div class="item'+(dn?' done':'')+'" style="--c:'+CTX[i.ctx].c+'"><button class="box" data-a="tg" data-id="'+i.id+'" data-d="'+d+'" aria-label="'+(i.v?'Marcar como pago':'Concluir')+'">'+(dn?'✓':'')+'</button><div class="grow"><div class="t" data-a="edit" data-id="'+i.id+'">'+esc(i.title)+'</div>'+(i.n?'<div class="mu" style="white-space:pre-wrap">'+esc(i.n)+'</div>':'')+'<div class="meta"><span><i class="dot"></i>'+CTX[i.ctx].n+'</span>'
    +(i.time?'<span>'+i.time+'</span>':'')+(rec(i)?'<span>Repete</span>':'')
    +(i.v?'<span class="'+(late?'late':'')+'">'+fmtR(i.v)+' · '+(dn?'pago':'a pagar')+'</span>':'')
    +(late&&!i.v?'<span class="late">Atrasada</span>':'')+(i.goal?'<span>Sonho: '+esc(goalName(i.goal))+'</span>':'')+'</div>'+subs+'</div><button class="del" data-a="deli" data-id="'+i.id+'" aria-label="Excluir">×</button></div>';
@@ -234,7 +235,7 @@ function sheet(edit){
    +'<label>O que é</label><select id="f-k" onchange="kind()"'+(i?' disabled':'')+'><option value="item"'+(k0==='item'?' selected':'')+'>Tarefa, compromisso ou conta</option><option value="habit">Hábito</option><option value="goal"'+(k0==='goal'?' selected':'')+'>Sonho ou meta</option></select>'
    +'<label>Título</label><input id="f-t" value="'+(i?esc(i.title):'')+'" maxlength="120">'
    +'<label>Contexto</label><select id="f-c"><option value="pes"'+(cx==='pes'?' selected':'')+'>Pessoal</option><option value="trab"'+(cx==='trab'?' selected':'')+'>Trabalho</option></select>'
-   +'<div class="k-item"><label>Data</label><input id="f-d" type="date" value="'+(i?i.date||'':today())+'"><label>Hora (opcional)</label><input id="f-h" type="time" value="'+(i&&i.time||'')+'">'
+   +'<div class="k-item"><label>Descrição (opcional)</label><textarea id="f-n" rows="2">'+(i&&i.n?esc(i.n):'')+'</textarea><label>Data</label><input id="f-d" type="date" value="'+(i?i.date||'':today())+'"><label>Hora (opcional)</label><input id="f-h" type="time" value="'+(i&&i.time||'')+'">'
    +'<label>Repetição</label><select id="f-r">'+[['none','Não repete'],['daily','Todo dia'],['weekly','Toda semana'],['monthly','Todo mês']].map(function(r){return '<option value="'+r[0]+'"'+(i&&i.rep===r[0]?' selected':'')+'>'+r[1]+'</option>'}).join('')+'</select>'
    +'<label>Valor, se for conta a pagar (opcional)</label><input id="f-v" type="number" step="0.01" value="'+(i&&i.v||'')+'">'
    +'<label>Subitens ou checklist (um por linha)</label><textarea id="f-s" rows="3">'+(i?(i.subs||[]).map(function(s){return s.t}).join('\n'):'')+'</textarea></div>'
@@ -257,18 +258,18 @@ function saveSheet(){
     var subs=val('f-s')?val('f-s').split('\n').filter(function(x){return x.trim()}).map(function(x){return {t:x.trim(),d:false}}):[];
     var old=UI.edit?S.items.filter(function(x){return x.id===UI.edit})[0]:null;
     if(old){subs=subs.map(function(s){var o=(old.subs||[]).filter(function(y){return y.t===s.t})[0];return {t:s.t,d:o?o.d:false}})}
-    var o2={id:old?old.id:uid(),title:t,ctx:c,date:val('f-d'),time:val('f-h'),rep:val('f-r'),v:+val('f-v')||0,goal:val('f-g'),subs:subs,done:old?old.done:false,dd:old?old.dd:[]};
+    var o2={id:old?old.id:uid(),title:t,ctx:c,date:val('f-d'),time:val('f-h'),rep:val('f-r'),v:+val('f-v')||0,goal:val('f-g'),subs:subs,n:val('f-n'),done:old?old.done:false,dd:old?old.dd:[]};
     if(old)S.items[S.items.indexOf(old)]=o2;else S.items.push(o2);
   }else if(k==='habit'){S.habits.push({id:uid(),title:t,ctx:c,goal:val('f-g'),log:[]})}
   else S.goals.push({id:uid(),title:t,ctx:c,tipo:val('f-gt'),prazo:val('f-gp'),alvoV:+val('f-gv')||0,alvoH:+val('f-gh')||0,guardado:0,marcos:[],done:false});
   save();$('ov').innerHTML='';render();
 }
 function dados(){
-  $('ov').innerHTML='<div class="ov" data-a="close"><div class="sheet" data-stop="1"><strong>Seus dados</strong><p class="mu">Tudo fica salvo neste navegador. Para guardar no OneDrive: toque em Copiar, cole em um arquivo de texto e salve na sua pasta do OneDrive. Para restaurar, escolha o arquivo ou cole o texto e toque em Importar.</p><textarea id="dj" rows="6" readonly>'+esc(JSON.stringify(S))+'</textarea><div class="row" style="margin-top:8px"><button class="btn" data-a="copy">Copiar</button><input type="file" id="fl" accept=".json,.txt" aria-label="Arquivo de backup"></div><label class="mu" style="display:block;margin-top:14px">Importar (substitui os dados atuais)</label><textarea id="di" rows="3" placeholder="Cole aqui o conteúdo do backup"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-a="imp">Importar</button><button class="ghost" data-a="close">Fechar</button></div></div></div>';
+  $('ov').innerHTML='<div class="ov" data-a="close"><div class="sheet" data-stop="1"><strong>Seus dados</strong><h2 style="margin:12px 0 4px">Sincronizar com a Microsoft</h2><p class="mu">Guarda seus dados em uma pasta privada do app no seu OneDrive e mantém celular e computador iguais.</p><label>ID do aplicativo (Client ID)</label><input id="cid" value="'+esc(cid())+'" autocomplete="off"><div class="mu" style="margin-top:6px">URI de redirecionamento: <strong style="word-break:break-all">'+esc(RU)+'</strong></div><div class="row" style="margin-top:8px"><button class="btn" data-a="msconn">'+(T()?'Sincronizar agora':'Conectar à Microsoft')+'</button><button class="ghost" data-a="msoff">Desconectar</button></div><div class="mu" id="mst" style="margin-top:6px">'+esc(UI.st||(T()?'Conectado à Microsoft.':'Não conectado.'))+'</div><h2 style="margin:18px 0 4px">Backup manual</h2><p class="mu">Copie o texto abaixo para guardar uma cópia, ou importe um backup anterior.</p><textarea id="dj" rows="6" readonly>'+esc(JSON.stringify(S))+'</textarea><div class="row" style="margin-top:8px"><button class="btn" data-a="copy">Copiar</button><input type="file" id="fl" accept=".json,.txt" aria-label="Arquivo de backup"></div><label class="mu" style="display:block;margin-top:14px">Importar (substitui os dados atuais)</label><textarea id="di" rows="3" placeholder="Cole aqui o conteúdo do backup"></textarea><div class="row" style="margin-top:8px"><button class="btn" data-a="imp">Importar</button><button class="ghost" data-a="close">Fechar</button></div></div></div>';
   $('fl').onchange=function(e){var f=e.target.files[0];if(!f)return;var r=new FileReader();r.onload=function(){$('di').value=r.result};r.readAsText(f)};
 }
 function importar(){
-  try{var d=JSON.parse(val('di'));if(!d.items||!d.goals)throw 0;if(!confirm('Substituir os dados atuais pelos importados?'))return;S=Object.assign({items:[],habits:[],goals:[],lists:{compras:[],repos:[]},lanc:[],meta:0,limite:0},d);save();$('ov').innerHTML='';render()}
+  try{var d=JSON.parse(val('di'));if(!d.items||!d.goals)throw 0;if(!confirm('Substituir os dados atuais pelos importados?'))return;S=Object.assign({items:[],habits:[],goals:[],lists:{compras:[],repos:[]},lanc:[],meta:0,limite:0,del:{},h:{}},d);save();$('ov').innerHTML='';render()}
   catch(e){alert('Não foi possível ler esses dados. Confira se o texto está completo.')}
 }
 function byId(a,id){return a.filter(function(x){return x.id===id})[0]}
@@ -278,6 +279,7 @@ document.addEventListener('click',function(e){
   if(t.dataset&&t.dataset.stop)return;
   if(t.classList&&t.classList.contains('ov')&&t.dataset.a==='close'){$('ov').innerHTML='';return}
   var el=t.closest('[data-a],[data-c],[data-m],[data-tab]');if(!el)return;
+  if(el.classList.contains('ov')&&t!==el)return;
   var D=el.dataset,a=D.a,id=D.id;
   if(D.tab){UI.tab=D.tab;return render()}
   if(D.c){UI.ctx=D.c;return render()}
@@ -288,6 +290,8 @@ document.addEventListener('click',function(e){
   if(a==='dados')return dados();
   if(a==='copy'){var x=$('dj');x.select();try{document.execCommand('copy')}catch(er){}el.textContent='Copiado';return}
   if(a==='imp')return importar();
+  if(a==='msconn'){var c=val('cid');if(!c){setSt('Cole o ID do aplicativo primeiro.');return}ls('ms-cid',c);if(T())sync();else login();return}
+  if(a==='msoff'){ls('ms-t',null);setSt('Desconectado. Os dados continuam neste aparelho.');return}
   if(a==='saveit')return saveSheet();
   if(a==='nav'){var n=+D.n,c=UI.cur||today();UI.cur=UI.mode==='mes'?addM(c,n):addD(c,n*(UI.mode==='sem'?7:1));return render()}
   if(a==='pick'){UI.cur=D.d;return render()}
@@ -319,7 +323,72 @@ document.addEventListener('keydown',function(e){
   if(id.indexOf('mc-')===0)document.querySelector('[data-a="addmarco"][data-id="'+id.slice(3)+'"]').click();
   if(id==='f-t')saveSheet();
 });
-load();UI.cur=today();render();
+var COLS=[['items'],['habits'],['goals'],['lanc'],['lists','compras'],['lists','repos']];
+var AUTH='https://login.microsoftonline.com/consumers/oauth2/v2.0/',SC='Files.ReadWrite.AppFolder offline_access',RU=location.origin+location.pathname,GURL='https://graph.microsoft.com/v1.0/me/drive/special/approot:/organizador.json:/content',busy=false,timer=null;
+function ls(k,v){try{if(v===undefined)return localStorage.getItem(k);if(v===null)localStorage.removeItem(k);else localStorage.setItem(k,v)}catch(e){}return null}
+function cid(){return ls('ms-cid')||''}
+function T(){try{return JSON.parse(ls('ms-t'))||null}catch(e){return null}}
+function setSt(m){UI.st=m;var e=$('mst');if(e)e.textContent=m}
+function col(n){return n[1]?S.lists[n[1]]:S[n[0]]}
+function stamp(){
+  var now=Date.now(),seen={};S.h=S.h||{};S.del=S.del||{};
+  COLS.forEach(function(n){col(n).forEach(function(r){seen[r.id]=1;var u=r.u;delete r.u;var j=JSON.stringify(r);if(S.h[r.id]!==j){S.h[r.id]=j;r.u=now}else r.u=u||now})});
+  for(var id in S.h){if(!seen[id]){S.del[id]=now;delete S.h[id]}}
+  ['meta','limite'].forEach(function(k){if(S['h_'+k]!==S[k]){S['h_'+k]=S[k];S['u_'+k]=now}});
+}
+function merge(a,b){
+  var o={items:[],habits:[],goals:[],lanc:[],lists:{compras:[],repos:[]},del:{},h:{}},dl=Object.assign({},b.del||{});
+  for(var k in (a.del||{}))dl[k]=Math.max(dl[k]||0,a.del[k]);o.del=dl;
+  COLS.forEach(function(n){
+    var m={};
+    [a,b].forEach(function(x){var c=n[1]?(x.lists||{})[n[1]]:x[n[0]];(c||[]).forEach(function(r){var y=m[r.id];if(!y||(r.u||0)>(y.u||0))m[r.id]=r})});
+    var out=[];
+    for(var id in m){var r=m[id];if(dl[id]&&dl[id]>=(r.u||0))continue;out.push(r);var c2=Object.assign({},r);delete c2.u;o.h[id]=JSON.stringify(c2)}
+    if(n[1])o.lists[n[1]]=out;else o[n[0]]=out;
+  });
+  ['meta','limite'].forEach(function(k){var ua=a['u_'+k]||0,ub=b['u_'+k]||0;o[k]=(ub>ua?b:a)[k]||0;o['u_'+k]=Math.max(ua,ub);o['h_'+k]=o[k]});
+  return o;
+}
+function b64(buf){return btoa(String.fromCharCode.apply(null,new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function login(){
+  var a=new Uint8Array(32);crypto.getRandomValues(a);var v=b64(a);ls('ms-v',v);
+  var ch=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+  location.href=AUTH+'authorize?client_id='+encodeURIComponent(cid())+'&response_type=code&redirect_uri='+encodeURIComponent(RU)+'&response_mode=query&scope='+encodeURIComponent(SC)+'&code_challenge='+ch+'&code_challenge_method=S256';
+}
+async function tokReq(body){
+  body.client_id=cid();body.scope=SC;
+  var r=await fetch(AUTH+'token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(body)});
+  var j=await r.json();if(!j.access_token)throw new Error(j.error_description||j.error||'falha no login');
+  var o=T()||{};ls('ms-t',JSON.stringify({a:j.access_token,r:j.refresh_token||o.r,e:Date.now()+j.expires_in*1000-60000}));return j.access_token;
+}
+async function getTok(){var t=T();if(!t)return null;if(t.e>Date.now())return t.a;try{return await tokReq({grant_type:'refresh_token',refresh_token:t.r})}catch(e){ls('ms-t',null);return null}}
+async function sync(){
+  if(busy)return;busy=true;
+  try{
+    var t=await getTok();if(!t){setSt('Sessão expirada. Abra Dados e toque em Conectar para entrar de novo.');return}
+    setSt('Sincronizando…');
+    var r=await fetch(GURL,{headers:{Authorization:'Bearer '+t}}),before=JSON.stringify(S);
+    if(r.ok){S=merge(S,await r.json())}else if(r.status!==404)throw new Error('leitura '+r.status);
+    var changed=JSON.stringify(S)!==before;
+    stamp();persist();
+    var w=await fetch(GURL,{method:'PUT',headers:{Authorization:'Bearer '+t,'Content-Type':'application/json'},body:JSON.stringify(S)});
+    if(!w.ok)throw new Error('gravação '+w.status);
+    var n=new Date();setSt('Sincronizado às '+p2(n.getHours())+':'+p2(n.getMinutes()));
+    if(changed)render();
+  }catch(e){setSt('Falha ao sincronizar: '+e.message)}finally{busy=false}
+}
+function schedule(){if(!T())return;clearTimeout(timer);timer=setTimeout(sync,3000)}
+async function init(){
+  var q=new URLSearchParams(location.search);
+  if(q.get('error')){alert('Login Microsoft: '+(q.get('error_description')||q.get('error')));history.replaceState(null,'',RU)}
+  if(q.get('code')){
+    try{setSt('Conectando…');await tokReq({grant_type:'authorization_code',code:q.get('code'),redirect_uri:RU,code_verifier:ls('ms-v')||''})}catch(e){setSt('Falha no login: '+e.message)}
+    history.replaceState(null,'',RU);
+  }
+  if(T())sync();
+  document.addEventListener('visibilitychange',function(){if(!document.hidden&&T())sync()});
+}
+load();UI.cur=today();render();init();
 </script>
 </body>
 </html>
